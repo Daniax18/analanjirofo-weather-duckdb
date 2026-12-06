@@ -1,6 +1,6 @@
-# 🌧️ Mahanoro Weather Pipeline
+# 🌧️ Analanjirofo Weather Pipeline
 
-Daily rainfall, temperature, humidity and soil wetness for **Mahanoro (Madagascar)**, ingested from the **NASA POWER API**, stored as **Parquet**, queried with **DuckDB**, and explored through a **Streamlit** dashboard with full pipeline monitoring.
+Daily rainfall, temperature, humidity and soil wetness for **Analanjirofo (Madagascar)**, ingested from the **NASA POWER API**, stored as **Parquet**, queried with **DuckDB**, and explored through a **Streamlit** dashboard with full pipeline monitoring.
 
 A beginner data engineering project focused on the **Ingest** and **Store** stages: API ingestion with retries, columnar storage, idempotent writes, data quality checks and run traceability.
 
