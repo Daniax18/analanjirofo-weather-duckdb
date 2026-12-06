@@ -43,7 +43,8 @@ def monthly_summary(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
             ROUND(AVG(temp_mean_c), 1)                     AS avg_temp_c,
             ROUND(MAX(temp_max_c), 1)                      AS max_temp_c,
             ROUND(MIN(temp_min_c), 1)                      AS min_temp_c,
-            ROUND(AVG(relative_humidity_pct), 1)           AS avg_humidity_pct
+            ROUND(AVG(relative_humidity_pct), 1)           AS avg_humidity_pct,
+            ROUND(AVG(soil_wetness_root_frac), 3)          AS avg_soil_wetness_frac
         FROM daily_weather
         GROUP BY year, month
         ORDER BY year, month
@@ -113,6 +114,17 @@ def null_counts(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     checks = ",\n".join(f"COUNT(*) - COUNT({col}) AS {col}" for col in VALUE_COLUMNS)
     return con.execute(f"SELECT COUNT(*) AS total_rows,\n{checks}\nFROM daily_weather").df()
 
+def daily_series(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """One row per day, for time-series charts."""
+    return con.execute(
+        """
+        SELECT
+            date, temp_min_c, temp_mean_c, temp_max_c, precipitation_mm,
+            relative_humidity_pct, soil_wetness_root_frac
+        FROM daily_weather
+        ORDER BY date
+        """
+    ).df()
 
 if __name__ == "__main__":
     import pandas as pd
