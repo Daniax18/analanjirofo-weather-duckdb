@@ -33,6 +33,8 @@ API_PARAMETERS = {
     "T2M_MAX": "temp_max_c",
     "T2M_MIN": "temp_min_c",
     "PRECTOTCORR": "precipitation_mm",
+    "RH2M": "relative_humidity_pct",   # Relative humidity at 2 m (%)
+    "GWETROOT": "soil_wetness_root_frac",  # Root zone soil wetness (0 = dry, 1 = saturated)
 }
 API_FILL_VALUE = -999  # NASA POWER marker for missing data
 
