@@ -2,6 +2,7 @@
 from datetime import date, datetime
 
 import duckdb
+import pandas as pd
 
 from src.config import DB_PATH, LATITUDE, LOCATION_NAME, LONGITUDE
 
@@ -103,3 +104,40 @@ def record_api_call(
             """,
             [run_id, datetime.now(), attempt, status_code, duration_ms, success, error_message],
         )
+
+
+def list_runs() -> pd.DataFrame:
+    """All runs, newest first, with their duration."""
+    with get_connection() as con:
+        return con.execute(
+            """
+            SELECT
+                run_id,
+                status,
+                started_at,
+                ended_at,
+                date_diff('second', started_at, ended_at) AS duration_s,
+                location_name,
+                date_start,
+                date_end,
+                rows_written,
+                error_message
+            FROM pipeline_runs
+            ORDER BY run_id DESC
+            """
+        ).df()
+
+
+def list_api_calls(limit: int = 200) -> pd.DataFrame:
+    """Latest API attempts, newest first."""
+    with get_connection() as con:
+        return con.execute(
+            """
+            SELECT call_id, run_id, called_at, attempt, status_code,
+                   duration_ms, success, error_message
+            FROM api_calls
+            ORDER BY call_id DESC
+            LIMIT ?
+            """,
+            [limit],
+        ).df()
