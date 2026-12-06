@@ -1,5 +1,6 @@
 """Streamlit UI: weather dashboard, data quality and pipeline monitoring."""
 import sys
+from datetime import date
 from pathlib import Path
 
 # Make 'src' importable when running: streamlit run app/streamlit_app.py
@@ -24,17 +25,27 @@ LOCK_ERROR_MESSAGE = (
 # ---------- Data loading ----------
 
 @st.cache_data(ttl=300)
-def load_weather_data() -> dict:
-    """Run all analytical queries once, cached for 5 minutes."""
+def load_available_years() -> list[int]:
+    """Years present in the Parquet files, cached for 5 minutes."""
+    con = query.get_connection()
+    try:
+        return query.available_years(con)
+    finally:
+        con.close()
+
+
+@st.cache_data(ttl=300)
+def load_weather_data(year: int) -> dict:
+    """Run all analytical queries for one year, cached for 5 minutes (one cache entry per year)."""
     con = query.get_connection()
     try:
         return {
-            "monthly": query.monthly_summary(con),
-            "yearly": query.yearly_comparison(con),
-            "rainiest": query.rainiest_days(con),
-            "daily": query.daily_series(con),
-            "missing": query.missing_dates(con),
-            "nulls": query.null_counts(con),
+            "monthly": query.monthly_summary(con, year),
+            "yearly": query.yearly_comparison(con, year),
+            "rainiest": query.rainiest_days(con, year=year),
+            "daily": query.daily_series(con, year),
+            "missing": query.missing_dates(con, year),
+            "nulls": query.null_counts(con, year),
         }
     finally:
         con.close()
@@ -79,9 +90,20 @@ st.title(f"🌧️ {LOCATION_NAME} weather")
 st.caption("Source: NASA POWER daily API · Stored as Parquet · Queried with DuckDB")
 
 try:
-    data = load_weather_data()
+    years = load_available_years()
 except FileNotFoundError:
-    data = None
+    years = []
+
+data = None
+selected_year = None
+if years:
+    # General year filter: applies to the Weather and Data quality tabs.
+    # Default = current year, or the most recent year with data.
+    current_year = date.today().year
+    default_year = current_year if current_year in years else years[-1]
+    filter_column, _ = st.columns([1, 4])
+    selected_year = filter_column.selectbox("Year", years, index=years.index(default_year))
+    data = load_weather_data(selected_year)
 
 tab_weather, tab_quality, tab_monitoring = st.tabs(["Weather", "Data quality", "Pipeline monitoring"])
 
@@ -90,23 +112,27 @@ with tab_weather:
     if data is None:
         st.info("No data yet. Use **Run ingestion** in the sidebar.")
     else:
-        # Key figures, one column per year
-        yearly = data["yearly"]
-        for column, row in zip(st.columns(len(yearly)), yearly.itertuples()):
-            with column:
-                st.subheader(str(row.year))
-                st.metric("Total rain", f"{row.total_rain_mm:,.0f} mm")
-                st.metric(
-                    f"Rainy days (≥ {query.LIGHT_RAIN_THRESHOLD_MM:g} mm)",
-                    int(row.light_rain_days),
-                )
-                st.caption(
-                    f"≥ {query.MODERATE_RAIN_THRESHOLD_MM:g} mm: {row.moderate_rain_days} · "
-                    f"≥ {query.HEAVY_RAIN_THRESHOLD_MM:g} mm: {row.heavy_rain_days} · "
-                    f"≥ {query.INTENSE_RAIN_THRESHOLD_MM:g} mm: {row.intense_rain_days}"
-                )
-                st.metric("Average temperature", f"{row.avg_temp_c} °C")
-                st.caption(f"Wettest day: {row.wettest_day} ({row.wettest_rain_mm} mm)")
+        # Key figures for the selected year, on one row
+        row = next(data["yearly"].itertuples())
+        days_covered = len(data["daily"])
+        st.subheader(f"{selected_year} key figures")
+        st.caption(f"{days_covered} days of data")
+
+        col_rain, col_days, col_temp, col_wettest = st.columns(4)
+        col_rain.metric("Total rain", f"{row.total_rain_mm:,.0f} mm")
+        with col_days:
+            st.metric(
+                f"Rainy days (≥ {query.LIGHT_RAIN_THRESHOLD_MM:g} mm)",
+                int(row.light_rain_days),
+            )
+            st.caption(
+                f"≥ {query.MODERATE_RAIN_THRESHOLD_MM:g} mm: {row.moderate_rain_days} · "
+                f"≥ {query.HEAVY_RAIN_THRESHOLD_MM:g} mm: {row.heavy_rain_days} · "
+                f"≥ {query.INTENSE_RAIN_THRESHOLD_MM:g} mm: {row.intense_rain_days}"
+            )
+        col_temp.metric("Average temperature", f"{row.avg_temp_c} °C")
+        col_wettest.metric("Wettest day", f"{row.wettest_rain_mm} mm")
+        col_wettest.caption(str(row.wettest_day))
 
         monthly = data["monthly"].copy()
         monthly["period"] = (
@@ -176,7 +202,7 @@ with tab_weather:
         st.subheader("Daily temperature (°C)")
         st.line_chart(data["daily"], x="date", y=["temp_min_c", "temp_mean_c", "temp_max_c"])
 
-        st.subheader("Top 10 rainiest days")
+        st.subheader(f"Top 10 rainiest days of {selected_year}")
         st.dataframe(data["rainiest"], hide_index=True)
 
         with st.expander("Monthly summary table"):
@@ -194,7 +220,10 @@ with tab_quality:
         col2.metric("Missing dates", len(missing))
 
         if missing.empty:
-            st.success(f"No missing dates between {START_DATE} and {END_DATE}.")
+            st.success(
+                f"No missing dates in {selected_year} "
+                f"(checked within the configured period {START_DATE} → {END_DATE})."
+            )
         else:
             st.warning("Some dates are missing:")
             st.dataframe(missing, hide_index=True)
